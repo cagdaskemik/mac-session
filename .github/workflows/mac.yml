@@ -26,11 +26,6 @@ on:
         description: Encrypted pictures and logs as an artifact, for the box only
         default: true
         type: boolean
-      clone:
-        description: Kind of clone
-        default: lean
-        type: choice
-        options: [lean, stripped, plain]
       tailnet:
         description: The real session, joins the tailnet (uses up the key)
         default: false
@@ -60,13 +55,21 @@ jobs:
       - name: Remote login
         run: bash tools/ssh.sh
 
+      # Rehearsed every time: it needs no key.
+      - name: Tailscale without a login
+        run: |
+          brew install --quiet tailscale > /tmp/brew.log 2>&1 || { tail -n 5 /tmp/brew.log; exit 1; }
+          sudo "$(brew --prefix)/bin/tailscaled" --state=mem: > /tmp/tailscaled.log 2>&1 &
+          for i in $(seq 1 30); do [ -S /var/run/tailscaled.socket ] && break; sleep 1; done
+          tailscale status > /tmp/ts.txt 2>&1 || true
+          grep -q -i 'logged out' /tmp/ts.txt && echo "tailscaled runs, logged out" || { echo "tailscaled does not answer"; exit 1; }
+
       - name: Project
         if: inputs.prepare
         env:
           DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
           PROJECT: ${{ secrets.PROJECT }}
           XCODE: ${{ inputs.xcode }}
-          CLONE: ${{ inputs.clone }}
         run: bash tools/project.sh
 
       - name: First start
@@ -98,10 +101,7 @@ jobs:
           TS_AUTHKEY: ${{ secrets.TS_AUTHKEY }}
         run: |
           [ -n "$TS_AUTHKEY" ] || { echo "no key"; exit 1; }
-          brew install --quiet tailscale > /tmp/brew.log 2>&1 || { tail -n 5 /tmp/brew.log; exit 1; }
-          sudo "$(brew --prefix)/bin/tailscaled" --state=mem: > /tmp/tailscaled.log 2>&1 &
-          for i in $(seq 1 30); do [ -S /var/run/tailscaled.socket ] && break; sleep 1; done
-          sudo tailscale up --auth-key="$TS_AUTHKEY" --hostname=mac-session --accept-dns=false --accept-routes=false > /tmp/tsup.log 2>&1 \
+          sudo tailscale up --auth-key="$TS_AUTHKEY" --hostname=mac-session --accept-dns=false --accept-routes=false --timeout=90s > /tmp/tsup.log 2>&1 \
             || { echo "tailnet failed"; exit 1; }
           echo "tailnet up"
 
