@@ -1,0 +1,107 @@
+name: mac
+
+# One remote Mac session. Secrets: SESSION_PW (account password), TS_AUTHKEY (ephemeral tailnet key), DEPLOY_KEY
+# (read-only) and PROJECT (what to open). This repo and its logs are public: nothing of the project is printed.
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: Image
+        default: xcode-27
+        type: choice
+        options: [xcode-27, macos-26]
+      xcode:
+        description: Xcode
+        default: /Applications/Xcode_27.2.app
+        type: string
+      hold_minutes:
+        description: Minutes to keep the Mac up (ends early when ~/Desktop/DONE exists)
+        default: '0'
+        type: string
+      prepare:
+        description: Clone the project and open it in Xcode
+        default: true
+        type: boolean
+      evidence:
+        description: Encrypted pictures and logs as an artifact, for the box only
+        default: true
+        type: boolean
+      actions:
+        description: What the box clicks before the pictures
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 90
+    env:
+      HAS_TS: ${{ secrets.TS_AUTHKEY != '' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Screen sharing
+        env:
+          ACCT_PW: ${{ secrets.SESSION_PW }}
+        run: bash tools/screen.sh
+
+      - name: Remote login
+        run: bash tools/ssh.sh
+
+      - name: Tailnet
+        if: env.HAS_TS == 'true'
+        env:
+          TS_AUTHKEY: ${{ secrets.TS_AUTHKEY }}
+        run: |
+          brew install --quiet tailscale > /tmp/brew.log 2>&1 || { tail -n 5 /tmp/brew.log; exit 1; }
+          sudo "$(brew --prefix)/bin/tailscaled" --state=mem: > /tmp/tailscaled.log 2>&1 &
+          for i in $(seq 1 30); do [ -S /var/run/tailscaled.socket ] && break; sleep 1; done
+          sudo tailscale up --auth-key="$TS_AUTHKEY" --hostname=mac-session --accept-dns=false --accept-routes=false > /tmp/tsup.log 2>&1 \
+            || { echo "tailnet failed"; exit 1; }
+          echo "tailnet up"
+
+      - name: Project
+        if: inputs.prepare
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+          PROJECT: ${{ secrets.PROJECT }}
+          XCODE: ${{ inputs.xcode }}
+        run: bash tools/project.sh
+
+      - name: Evidence
+        if: ${{ !cancelled() && inputs.evidence }}
+        env:
+          ACCT_PW: ${{ secrets.SESSION_PW }}
+          ACTIONS: ${{ inputs.actions }}
+        run: |
+          sleep ${{ inputs.prepare && 75 || 5 }}
+          bash tools/evidence.sh
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && inputs.evidence }}
+        with:
+          name: ev
+          path: out/
+          retention-days: 1
+
+      - name: Hold
+        run: |
+          end=$(( $(date +%s) + ${{ inputs.hold_minutes }} * 60 ))
+          n=0
+          while [ "$(date +%s)" -lt "$end" ]; do
+            if [ -f ~/Desktop/DONE ]; then echo "DONE file found"; break; fi
+            if [ $((n % 10)) -eq 0 ]; then
+              echo "up, $(( (end - $(date +%s)) / 60 )) min left, vnc $(nc -z 127.0.0.1 5900 2>/dev/null && echo ok || echo down), tailnet $(tailscale status > /dev/null 2>&1 && echo ok || echo down)"
+            fi
+            n=$((n + 1))
+            sleep 30
+          done
+
+      - name: Leave tailnet
+        if: always()
+        run: sudo tailscale logout > /dev/null 2>&1 || true
