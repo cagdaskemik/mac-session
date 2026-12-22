@@ -26,6 +26,10 @@ on:
         description: Encrypted pictures and logs as an artifact, for the box only
         default: true
         type: boolean
+      tailnet:
+        description: The real session, joins the tailnet (uses up the key)
+        default: false
+        type: boolean
       actions:
         description: What the box clicks before the pictures
         default: ''
@@ -38,8 +42,6 @@ jobs:
   mac:
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 90
-    env:
-      HAS_TS: ${{ secrets.TS_AUTHKEY != '' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -52,18 +54,6 @@ jobs:
 
       - name: Remote login
         run: bash tools/ssh.sh
-
-      - name: Tailnet
-        if: env.HAS_TS == 'true'
-        env:
-          TS_AUTHKEY: ${{ secrets.TS_AUTHKEY }}
-        run: |
-          brew install --quiet tailscale > /tmp/brew.log 2>&1 || { tail -n 5 /tmp/brew.log; exit 1; }
-          sudo "$(brew --prefix)/bin/tailscaled" --state=mem: > /tmp/tailscaled.log 2>&1 &
-          for i in $(seq 1 30); do [ -S /var/run/tailscaled.socket ] && break; sleep 1; done
-          sudo tailscale up --auth-key="$TS_AUTHKEY" --hostname=mac-session --accept-dns=false --accept-routes=false > /tmp/tsup.log 2>&1 \
-            || { echo "tailnet failed"; exit 1; }
-          echo "tailnet up"
 
       - name: Project
         if: inputs.prepare
@@ -89,6 +79,20 @@ jobs:
           path: out/
           retention-days: 1
 
+      # Last, and only when all before it worked: the key is good for one join.
+      - name: Tailnet
+        if: inputs.tailnet
+        env:
+          TS_AUTHKEY: ${{ secrets.TS_AUTHKEY }}
+        run: |
+          [ -n "$TS_AUTHKEY" ] || { echo "no key"; exit 1; }
+          brew install --quiet tailscale > /tmp/brew.log 2>&1 || { tail -n 5 /tmp/brew.log; exit 1; }
+          sudo "$(brew --prefix)/bin/tailscaled" --state=mem: > /tmp/tailscaled.log 2>&1 &
+          for i in $(seq 1 30); do [ -S /var/run/tailscaled.socket ] && break; sleep 1; done
+          sudo tailscale up --auth-key="$TS_AUTHKEY" --hostname=mac-session --accept-dns=false --accept-routes=false > /tmp/tsup.log 2>&1 \
+            || { echo "tailnet failed"; exit 1; }
+          echo "tailnet up"
+
       - name: Hold
         run: |
           end=$(( $(date +%s) + ${{ inputs.hold_minutes }} * 60 ))
@@ -103,5 +107,5 @@ jobs:
           done
 
       - name: Leave tailnet
-        if: always()
+        if: ${{ always() && inputs.tailnet }}
         run: sudo tailscale logout > /dev/null 2>&1 || true
