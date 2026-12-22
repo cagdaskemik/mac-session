@@ -12,14 +12,31 @@ trap 'rm -f "$K"' EXIT
 (umask 077; printf '%s\n' "$DEPLOY_KEY" > "$K")
 unset DEPLOY_KEY
 export GIT_SSH_COMMAND="ssh -i $K -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+MODE="${CLONE:-lean}"
 {
-  git clone --depth 1 --single-branch --branch "$BRANCH" --filter=blob:none --sparse "git@github.com:$REPO.git" "$DEST" &&
-    git -C "$DEST" sparse-checkout set --no-cone "/$DIR/" &&
-    git -C "$DEST" checkout "$BRANCH"
+  case "$MODE" in
+    plain) git clone --depth 1 --single-branch --branch "$BRANCH" "git@github.com:$REPO.git" "$DEST" ;;
+    *)
+      git clone --depth 1 --single-branch --branch "$BRANCH" --filter=blob:none --sparse "git@github.com:$REPO.git" "$DEST" &&
+        git -C "$DEST" sparse-checkout set --no-cone "/$DIR/" &&
+        git -C "$DEST" checkout "$BRANCH"
+      ;;
+  esac
 } > "$LOG" 2>&1
 rc=$?
 rm -f "$K"
 unset GIT_SSH_COMMAND
+if [ $rc -eq 0 ] && [ "$MODE" = stripped ]; then
+  # Xcode's own git reader may refuse a repository with extensions. Keep the sparse checkout, drop the extensions.
+  cd "$DEST"
+  for k in extensions.partialClone remote.origin.promisor remote.origin.partialclonefilter extensions.worktreeConfig; do git config --local --unset-all "$k"; done
+  rm -f .git/config.worktree
+  git config --local core.repositoryformatversion 0
+  git config --local core.sparseCheckout true
+  git config --local core.sparseCheckoutCone false
+  cd - > /dev/null
+fi
+{ git -C "$DEST" config --local --list; git -C "$DEST" status -sb; } >> "$LOG" 2>&1
 [ $rc -eq 0 ] || { echo "clone failed"; exit 1; }
 echo "clone ok, key removed: $([ -e "$K" ] && echo NO || echo yes)"
 
@@ -41,6 +58,10 @@ v=$(xcodebuild -version | awk 'NR==1 {print $2}')
 defaults write com.apple.dt.Xcode IDEMostRecentPostFLEToolsVersion -string "$v"
 defaults write com.apple.dt.Xcode IDELastShownWhatsNewContentRevision -int 99
 defaults write com.apple.dt.Xcode IDELanguageModelSelectedDuringFirstLaunch -bool false
+# New in Xcode 27: the page about agents.
+defaults write com.apple.dt.Xcode IDEDidCompleteThemesFLEToolsVersion -string "$v"
+defaults write com.apple.dt.Xcode IDEAllowUnauthenticatedAgents -bool false
+defaults write com.apple.dt.Xcode IDEMostRecentPostFLEDate -date "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 defaults write com.apple.dt.Xcode DVTTextEnablePredictiveCompletion -bool false
 sudo xcodebuild -license accept >> "$LOG" 2>&1
 sudo xcodebuild -runFirstLaunch >> "$LOG" 2>&1

@@ -26,6 +26,11 @@ on:
         description: Encrypted pictures and logs as an artifact, for the box only
         default: true
         type: boolean
+      clone:
+        description: Kind of clone
+        default: lean
+        type: choice
+        options: [lean, stripped, plain]
       tailnet:
         description: The real session, joins the tailnet (uses up the key)
         default: false
@@ -61,6 +66,7 @@ jobs:
           DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
           PROJECT: ${{ secrets.PROJECT }}
           XCODE: ${{ inputs.xcode }}
+          CLONE: ${{ inputs.clone }}
         run: bash tools/project.sh
 
       - name: Evidence
