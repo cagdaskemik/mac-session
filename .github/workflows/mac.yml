@@ -69,13 +69,19 @@ jobs:
           CLONE: ${{ inputs.clone }}
         run: bash tools/project.sh
 
+      - name: First start
+        if: ${{ inputs.prepare && inputs.runner == 'xcode-27' }}
+        env:
+          ACCT_PW: ${{ secrets.SESSION_PW }}
+        run: bash tools/firststart.sh
+
       - name: Evidence
         if: ${{ !cancelled() && inputs.evidence }}
         env:
           ACCT_PW: ${{ secrets.SESSION_PW }}
           ACTIONS: ${{ inputs.actions }}
         run: |
-          sleep ${{ inputs.prepare && 75 || 5 }}
+          sleep ${{ inputs.prepare && 30 || 5 }}
           bash tools/evidence.sh
 
       - uses: actions/upload-artifact@v4

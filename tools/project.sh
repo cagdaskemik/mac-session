@@ -58,10 +58,6 @@ v=$(xcodebuild -version | awk 'NR==1 {print $2}')
 defaults write com.apple.dt.Xcode IDEMostRecentPostFLEToolsVersion -string "$v"
 defaults write com.apple.dt.Xcode IDELastShownWhatsNewContentRevision -int 99
 defaults write com.apple.dt.Xcode IDELanguageModelSelectedDuringFirstLaunch -bool false
-# New in Xcode 27: the page about agents.
-defaults write com.apple.dt.Xcode IDEDidCompleteThemesFLEToolsVersion -string "$v"
-defaults write com.apple.dt.Xcode IDEAllowUnauthenticatedAgents -bool false
-defaults write com.apple.dt.Xcode IDEMostRecentPostFLEDate -date "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 defaults write com.apple.dt.Xcode DVTTextEnablePredictiveCompletion -bool false
 sudo xcodebuild -license accept >> "$LOG" 2>&1
 sudo xcodebuild -runFirstLaunch >> "$LOG" 2>&1
