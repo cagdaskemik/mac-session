@@ -1,0 +1,55 @@
+name: app
+# One signed build. This repo and its logs are public: all build output goes to a file, which leaves only encrypted.
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  app:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - name: Source
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+          PROJECT: ${{ secrets.PROJECT }}
+        run: |
+          umask 077
+          k="$RUNNER_TEMP/k"; printf '%s\n' "$DEPLOY_KEY" > "$k"
+          GIT_SSH_COMMAND="ssh -i $k -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new" \
+            git clone -q --depth 1 --branch main "$PROJECT" "$RUNNER_TEMP/src" > "$RUNNER_TEMP/clone.log" 2>&1 && s=0 || s=$?
+          rm -f "$k"; echo "source: $s"; exit $s
+      - name: Tools
+        run: |
+          (python3 -m venv "$RUNNER_TEMP/venv" && "$RUNNER_TEMP/venv/bin/pip" install -q codemagic-cli-tools
+           command -v xcodegen || brew install -q xcodegen) > "$RUNNER_TEMP/tools.log" 2>&1 && s=0 || s=$?
+          echo "tools: $s"; exit $s
+      - name: Build
+        env:
+          DIST_KEY_BASE64: ${{ secrets.DIST_KEY_BASE64 }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          SCRIPT: ${{ secrets.SCRIPT }}
+          BUILD_NUMBER: "9"
+        run: |
+          export PATH="$RUNNER_TEMP/venv/bin:$PATH"
+          cd "$RUNNER_TEMP/src"
+          bash "$SCRIPT" > "$RUNNER_TEMP/build.log" 2>&1 && s=0 || s=$?
+          echo "build: $s"; exit $s
+      - name: Encrypted log
+        if: always()
+        env:
+          LOG_CERT: ${{ secrets.LOG_CERT }}
+        run: |
+          cd "$RUNNER_TEMP"; printf '%s\n' "$LOG_CERT" > c.pem; mkdir -p out
+          cat clone.log tools.log build.log 2>/dev/null > all.log || true
+          openssl smime -encrypt -aes256 -binary -outform DER -in all.log -out out/log.bin c.pem
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: log
+          path: ${{ runner.temp }}/out/log.bin
+          retention-days: 1
