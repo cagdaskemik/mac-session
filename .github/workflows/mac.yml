@@ -7,12 +7,12 @@ on:
     inputs:
       runner:
         description: Image
-        default: xcode-27
+        default: macos-26
         type: choice
-        options: [xcode-27, macos-26]
+        options: [macos-26, xcode-27]
       xcode:
         description: Xcode
-        default: /Applications/Xcode_27.2.app
+        default: /Applications/Xcode_26.6.app
         type: string
       hold_minutes:
         description: Minutes to keep the Mac up (ends early when ~/Desktop/DONE exists)

@@ -12,11 +12,7 @@ trap 'rm -f "$K"' EXIT
 (umask 077; printf '%s\n' "$DEPLOY_KEY" > "$K")
 unset DEPLOY_KEY
 export GIT_SSH_COMMAND="ssh -i $K -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
-{
-  git clone --depth 1 --single-branch --branch "$BRANCH" --filter=blob:none --sparse "git@github.com:$REPO.git" "$DEST" &&
-    git -C "$DEST" sparse-checkout set --no-cone "/$DIR/" &&
-    git -C "$DEST" checkout "$BRANCH"
-} > "$LOG" 2>&1
+git clone --depth 1 --single-branch --branch "$BRANCH" "git@github.com:$REPO.git" "$DEST" > "$LOG" 2>&1
 rc=$?
 rm -f "$K"
 unset GIT_SSH_COMMAND
@@ -24,6 +20,8 @@ unset GIT_SSH_COMMAND
 [ $rc -eq 0 ] || { echo "clone failed"; exit 1; }
 echo "clone ok, key removed: $([ -e "$K" ] && echo NO || echo yes)"
 
+# The image changes: when this Xcode is gone, take the newest finished one.
+[ -d "$XCODE" ] || XCODE="$(ls -d /Applications/Xcode_*.app | grep -vi -e beta -e rc | sort -V | tail -1)"
 sudo xcode-select -s "$XCODE" >> "$LOG" 2>&1
 xcodebuild -version | tr '\n' ' '; echo
 cd "$DEST" || exit 1
