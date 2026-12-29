@@ -1,0 +1,43 @@
+name: app
+# One unsigned build. This repo and its logs are public: all build output goes to a file, and the result leaves only encrypted.
+on:
+  workflow_dispatch:
+    inputs:
+      ref: {description: Branch, default: main, type: string}
+permissions: {}
+jobs:
+  app:
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - name: Source
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+          PROJECT: ${{ secrets.PROJECT }}
+          REF: ${{ inputs.ref }}
+        run: |
+          umask 077
+          k="$RUNNER_TEMP/k"; printf '%s\n' "$DEPLOY_KEY" > "$k"
+          GIT_SSH_COMMAND="ssh -i $k -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new" \
+            git clone -q --depth 1 --branch "$REF" "$PROJECT" "$RUNNER_TEMP/src" > "$RUNNER_TEMP/clone.log" 2>&1 && s=0 || s=$?
+          rm -f "$k"; echo "source: $s"; exit $s
+      - name: Build
+        run: |
+          x=$(ls -d /Applications/Xcode_*.app | grep -vi -e beta -e rc | sort -V | tail -1); export DEVELOPER_DIR="$x/Contents/Developer"; echo "$x"
+          cd "$RUNNER_TEMP/src" && bash ci/build.sh "$RUNNER_TEMP/r" > "$RUNNER_TEMP/build.log" 2>&1 && s=0 || s=$?
+          echo "build: $s"; exit $s
+      - name: Encrypt
+        if: always()
+        env:
+          LOG_CERT: ${{ secrets.LOG_CERT }}
+        run: |
+          cd "$RUNNER_TEMP"; printf '%s\n' "$LOG_CERT" > c.pem; mkdir -p out r/res; cat clone.log build.log > r/res/build.log 2>/dev/null || true
+          openssl rand -hex 32 > pw; openssl smime -encrypt -aes256 -binary -outform DER -in pw -out out/k.bin c.pem
+          tar -czf - -C r/res . | openssl enc -aes-256-cbc -pbkdf2 -pass file:pw -out out/r.bin; rm -f pw; ls -l out | awk '{print $5}'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r
+          path: ${{ runner.temp }}/out
+          retention-days: 1
+          compression-level: 0
