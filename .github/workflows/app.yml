@@ -4,10 +4,11 @@ on:
   workflow_dispatch:
     inputs:
       ref: {description: Branch, default: main, type: string}
+      runner: {description: Image, default: macos-26, type: choice, options: [macos-26, xcode-27]}
 permissions: {}
 jobs:
   app:
-    runs-on: xcode-27
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 40
     steps:
       - name: Source
