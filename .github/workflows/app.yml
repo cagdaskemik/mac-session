@@ -1,10 +1,11 @@
 name: app
+run-name: app ${{ inputs.runner }}
 # One unsigned build. This repo and its logs are public: all build output goes to a file, and the result leaves only encrypted.
 on:
   workflow_dispatch:
     inputs:
       ref: {description: Branch, default: main, type: string}
-      runner: {description: Image, default: macos-26, type: choice, options: [macos-26, xcode-27]}
+      runner: {description: Image, default: macos-26, type: string}
 permissions: {}
 jobs:
   app:
